@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Assisted VB6 Development</title>
+<style>
+:root{
+  --bg:#ffffff; --fg:#1d1f23; --muted:#5b6170; --rule:#d9dce3; --accent:#1f5fa8;
+  --code-bg:#f4f5f8; --code-fg:#1d1f23; --note-bg:#fff7e6; --note-rule:#e0a43a;
+  --ok:#2c7a3f; --bad:#b03a2e;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#16181d; --fg:#e4e6eb; --muted:#9aa1b0; --rule:#2e323b; --accent:#7fb0ee;
+    --code-bg:#1f2229; --code-fg:#e4e6eb; --note-bg:#2a2416; --note-rule:#b98a2e;
+    --ok:#6cc483; --bad:#ec7f72;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#16181d; --fg:#e4e6eb; --muted:#9aa1b0; --rule:#2e323b; --accent:#7fb0ee;
+  --code-bg:#1f2229; --code-fg:#e4e6eb; --note-bg:#2a2416; --note-rule:#b98a2e;
+  --ok:#6cc483; --bad:#ec7f72;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font:17px/1.6 Georgia,"Times New Roman",serif}
+main{max-width:46rem;margin:0 auto;padding:2.5rem 16px 4rem}
+h1{font:700 2rem/1.2 system-ui,Segoe UI,sans-serif;margin:0 0 .4rem}
+h2{font:700 1.35rem/1.3 system-ui,Segoe UI,sans-serif;margin:2.6rem 0 .6rem;
+  padding-top:.6rem;border-top:1px solid var(--rule)}
+h3{font:700 1.05rem/1.3 system-ui,Segoe UI,sans-serif;margin:1.8rem 0 .4rem}
+.byline{color:var(--muted);font:.95rem system-ui,Segoe UI,sans-serif;margin-bottom:1.6rem}
+a{color:var(--accent)}
+code{font:.86em Consolas,"Courier New",monospace;background:var(--code-bg);
+  padding:.08em .3em;border-radius:3px}
+pre{background:var(--code-bg);color:var(--code-fg);padding:.9rem 1rem;border-radius:6px;
+  overflow-x:auto;font:.84rem/1.45 Consolas,"Courier New",monospace}
+pre code{background:none;padding:0;font:inherit}
+.note{background:var(--note-bg);border-left:4px solid var(--note-rule);padding:.7rem 1rem;
+  margin:1.2rem 0;border-radius:0 6px 6px 0}
+.download{font:600 1rem system-ui,Segoe UI,sans-serif;border:1px solid var(--rule);
+  border-radius:8px;padding:.9rem 1.1rem;margin:1.4rem 0}
+table{border-collapse:collapse;width:100%;font:.9rem/1.4 system-ui,Segoe UI,sans-serif;margin:1rem 0}
+th,td{border-bottom:1px solid var(--rule);padding:.45rem .5rem;text-align:left;vertical-align:top}
+th{color:var(--muted);font-weight:600}
+.tw{overflow-x:auto}
+.toc{font:.95rem/1.7 system-ui,Segoe UI,sans-serif}
+.toc ol{padding-left:1.3rem;margin:.3rem 0}
+.good{color:var(--ok)} .bad{color:var(--bad)}
+@media print{
+  body{font-size:11pt;background:#fff;color:#000}
+  main{max-width:none;padding:0}
+  a{color:#000}
+  pre,code{background:#f2f2f2;color:#000}
+  h2{break-after:avoid} pre,table,.note{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<main>
+
+<h1>AI Assisted VB6 Development: Compiling, Testing and Debugging with an Agent</h1>
+<div class="byline">David Zimmer &middot; Sandsprite 2026</div>
+
+<p>In this paper we cover how to put an AI coding agent to work on Visual Basic 6 code: how it
+compiles, how it tests, how it debugs, and how it can drive a live VB6 GUI to get real feedback
+and timing data while the program runs.</p>
+
+<p>Everything here came out of real work sessions and is distilled into a companion package,
+<b>vbai_compile_help</b>. The package is written for the AI. It is the playbook you hand the agent
+at the start of a session, and it holds the gory details, the scripts and working templates. This
+paper is the human introduction: what the package is, why it is needed, and some of the best
+techniques we found along the way.</p>
+
+<div class="download">Download: <a href="https://sandsprite.com/papers/vbai_compile_help.zip">vbai_compile_help.zip</a>
+&nbsp;(playbook, compile wrapper, templates, gotchas, ROT GUI driving kit, C DLL guide and test harness)</div>
+
+<div class="toc"><b>In this paper</b>
+<ol>
+<li><a href="#bg">Background</a></li>
+<li><a href="#pack">What is in the package</a></li>
+<li><a href="#compile">The compile loop</a></li>
+<li><a href="#test">Testing a language with no console</a></li>
+<li><a href="#rot">Driving a live GUI over the ROT</a></li>
+<li><a href="#case">Case study: a filtering ListView</a></li>
+<li><a href="#traps">VB6 language traps</a></li>
+<li><a href="#cdll">Calling your own C code</a></li>
+<li><a href="#end">Conclusion</a></li>
+</ol></div>
+
+<h2 id="bg">Background</h2>
+
+<p>I still maintain a lot of VB6 code. Tools like VBDec, SysAnalyzer and the IDA JScript
+projects all have VB6 at their core, and they share components that have drifted apart over the
+years as each project tweaked its own copy.</p>
+
+<p>Modern AI coding agents are very good at reading and writing code. Out of the box, though,
+they are terrible at VB6. Not because they can't write the language, but because everything
+around the language is hostile to the way an agent works:</p>
+
+<ul>
+<li>Agents work in a loop: edit, build, read the result, fix. VB6 was designed around a human
+sitting in an IDE clicking buttons.</li>
+<li>The compiler is a GUI program. Given the chance, it reports errors in a modal dialog that
+nobody will ever click, and the session hangs.</li>
+<li>Files written with Unix line endings, which most AI tooling produces, are rejected with an
+error that says nothing useful at all.</li>
+<li>Compiled programs have no console. <code>Debug.Print</code> goes nowhere.</li>
+<li>Error line numbers are offset from the real line, and sometimes point at the wrong module
+entirely.</li>
+<li>The language itself has traps that look fine to anyone who learned C, C#, JavaScript or
+Python, which describes most of the agent's training data.</li>
+</ul>
+
+<p>Without help, an agent burns hours rediscovering all of this, and it does so again in every
+new session because it has no memory of last time. The fix is simple: write down what we learn,
+in a form the agent reads first. The package is that document, plus the tools that make the rules
+automatic.</p>
+
+<h3>How we got here</h3>
+
+<p>This is the third step in a progression. Earlier this year I wrote up my first big AI coding
+projects, a JavaScript engine and a Scintilla wrapper both written in VB6
+(<a href="https://sandsprite.com/blogs/index.php?uid=11&amp;pid=584&amp;year=2026">Quick post on
+AI coding</a>). That was all done in a chat window. I was the compiler, the test runner and the
+memory. I pasted code into the IDE, ran it, and pasted the errors and debug output back. One
+lesson from that post sticks out here: the model has weaknesses that produce <i>repeatable
+classes of bugs</i>, and you have to warn it about them. In chat that meant repeating myself in
+every new context.</p>
+
+<p>The second step was letting Claude Code loose on VB6 directly, in a virtual machine, running
+as admin with permission prompts turned off. It found its own way to compile, read build errors,
+run unit tests, check debug logs and circle back to fix the code, even checking results against
+PowerShell or Python versions of the same logic. At the end of that session I had it write out
+everything it had learned as a set of notes a fresh session could load on startup
+(<a href="https://sandsprite.com/blogs/index.php?uid=11&amp;pid=596&amp;year=2026">VB6 AI Compile
+Debug</a>). That was the first version of vbai_compile_help.</p>
+
+<p>Since then every session has added to it: the console harness, exact error line mapping,
+differential testing, the live GUI driving kit, and the language traps. The warnings I used to
+retype in every chat are now a folder the agent reads first.</p>
+
+<div class="note">A word on safety: an agent that can compile and run code can also do anything
+else on the machine. Running elevated with prompts turned off is fine in a throwaway VM. Think
+hard before doing the same on a box you care about.</div>
+
+<h2 id="pack">What is in the package</h2>
+
+<div class="tw"><table>
+<tr><th>Item</th><th>Purpose</th></tr>
+<tr><td><code>README.md</code></td><td>Start here. The rules that save hours, the workflow that works, and a map of the rest.</td></tr>
+<tr><td><code>VB6_compile_and_test_notes.md</code></td><td>The deep reference: command-line builds, .vbp templates, the elevation wall, reading errors, headless harnesses, differential testing.</td></tr>
+<tr><td><code>tools/vbmake.ps1</code></td><td>Compile wrapper. Normalizes encodings, runs <code>/make</code>, parses the log and prints the real offending source line.</td></tr>
+<tr><td><code>templates/</code></td><td>Minimal .vbp files and harnesses that compile first time (Sub Main and form based).</td></tr>
+<tr><td><code>gotchas/</code></td><td>Standalone write-ups of the landmines, including the language traps in this paper and a harness that proves each one.</td></tr>
+<tr><td><code>ui_driving/</code></td><td>The kit for driving a live VB6 GUI over the Running Object Table: the remote scripting class, a PowerShell client, a host template and a full worked example.</td></tr>
+<tr><td><code>examples/</code></td><td>Real working reference code (a SQLite data layer) to show the agent house style.</td></tr>
+<tr><td><code>C_DLL_integration.md</code></td><td>VB6 plus your own C DLL: building x86 stdcall exports, the Declare type mapping, strings, Variants, arrays, structs and callbacks, what each runtime error means, and API design patterns from real projects (script engines, debuggers, cross-process control).</td></tr>
+<tr><td><code>c_dll_harness/</code></td><td>A C DLL and a VB6 console harness that test every rule in that guide, including leak checks, with the recorded results.</td></tr>
+</table></div>
+
+<p>Usage is just as simple. Drop the folder somewhere the agent can see it, and start the session
+with "first learn how to compile VB6 from vbai_compile_help". From then on the agent compiles,
+tests and debugs on its own.</p>
+
+<h2 id="compile">The compile loop</h2>
+
+<p>The VB6 IDE has a perfectly usable command-line build mode. The trick is using it in a way
+that never blocks:</p>
+
+<pre><code>VB6.EXE /make "proj.vbp" /out "err.txt" /outdir "somedir"</code></pre>
+
+<p><code>/out</code> is the important part. It sends compile errors to a text file instead of a
+dialog. The exit code is unreliable, so success means the binary exists <i>and</i> the log says
+<code>succeeded</code>. <code>/d NAME=1</code> sets conditional compilation constants, which
+becomes very handy later.</p>
+
+<h3>Rule one: it's the line endings</h3>
+
+<p>VB6 source files must be CRLF and ANSI (Windows-1252) with no byte order mark. Write a class
+with LF endings and VB6 refuses it with <code>'X.cls' could not be loaded</code>, and nothing
+else. This was by far the largest single time sink, so the wrapper script normalizes every file
+in the project before each build. We even made it the package's closing line: <i>when in doubt,
+it's the line endings.</i></p>
+
+<h3>The elevation wall</h3>
+
+<p>Projects that reference OCX controls (mscomctl and friends) fail command-line builds with
+<code>Error accessing the system registry</code> unless VB6 runs elevated. Projects that only
+reference <code>stdole2.tlb</code> build fine without elevation. In practice I just run the agent
+session elevated on my dev box. For pure logic testing the package uses tiny stdole-only
+harnesses that dodge the issue entirely.</p>
+
+<p>One wrinkle: on Vista and later the VB6 IDE should be set to Windows XP compatibility mode so it
+gets the registry access it expects. Once it is, Windows will not start VB6.EXE at all from a
+non-elevated shell ("requires elevation"), not even for a stdole-only harness. With that setup,
+plan on an elevated session for every build.</p>
+
+<h3>Errors lie, but predictably</h3>
+
+<p>The line number in VB's error log is not the physical line in the file. It counts from the
+first <code>Option</code> statement and skips hidden <code>Attribute</code> lines. Once we
+calibrated that across .bas, .cls and .frm files, the wrapper could print the real line with a
+<code>&gt;&gt;</code> marker and some context. That one change turned "Syntax error, Line 212"
+into something an agent can fix on the first try.</p>
+
+<p>Occasionally the error blames an innocent line in a different module. That is usually a
+genuine error in a referenced class combined with VB's lazy class compilation. The fix is the
+same as it has always been: bisect. Stub the suspect class, rebuild, add members back until it
+breaks.</p>
+
+<pre><code>BUILD FAILED
+----- raw /make log -----
+Compile Error in File '...\modTraps.bas', Line 9 : Syntax error
+Build of 'traps.exe' failed.
+
+----- modTraps.bas -----
+message : Syntax error
+vb line 9  -&gt;  physical line 11
+       9:     For i = 0 To n
+      10:         t = Trim$(parts(i))
+&gt;&gt;    11:         If t = Then
+      12:             cnt = cnt + 1
+      13:         End If</code></pre>
+
+<p>Note how VB says line 9 while the real problem is on line 11.</p>
+
+<h2 id="test">Testing a language with no console</h2>
+
+<p>A compiled VB6 exe can't print. There are three ways around it, and the package has templates
+for each:</p>
+
+<ul>
+<li><b>Console output.</b> Build with <code>/SUBSYSTEM:CONSOLE</code> (one linker switch in the
+.vbp, or a one byte PE header patch) and write to stdout with <code>WriteFile</code>. A human can
+rerun the exe and see the result, and the agent can capture and assert on it.</li>
+<li><b>Log file.</b> Do the work in <code>Sub Main</code>, write the results to a file, then
+<code>End</code>. Read the file back.</li>
+<li><b>Form harness.</b> Do the work in <code>Form_Load</code> and finish with <code>End</code>,
+so the form never shows. This is the only way to test anything that needs
+<code>WithEvents</code>.</li>
+</ul>
+
+<p>Most bugs never need a debugger. A global <code>gLog</code> flag gating a one-line file
+logger, sprinkled generously, localizes the vast majority of problems to a procedure and some
+values. Only then do you number the lines of that one procedure and read <code>Erl</code>. No
+add-ins required.</p>
+
+<p>For a rewrite of anything that matters, we use <b>A/B differential testing</b>. Build the old
+version and the new version, run both over the same real data, and diff the outputs. Identical
+output means safe to swap. Any difference points straight at the divergence. The rigor should
+match the stakes: a clean compile is fine for glue code, while a parser you are about to retire
+deserves unit tests, a differential run and a benchmark.</p>
+
+<h2 id="rot">Driving a live GUI over the ROT</h2>
+
+<p>Logic harnesses only go so far. Questions like "why does typing in this box lag at 20,000
+rows" need the real control, in a real form, receiving real keystrokes, with timing measured
+from inside the process.</p>
+
+<p>For this we reused an idea from a previous paper,
+<a href="https://blog.talosintelligence.com/scripting-the-disassembler/">Scripting the
+Disassembler</a>: register an object in the Running Object Table so any external script can grab
+it with a late-bound call and talk to the live program.</p>
+
+<pre><code> PowerShell (any bitness)                       VB6 exe (32 bit, STA)
+ rot_client.ps1                                 frmHost (hosts the thing under test)
+   GetObject("vbai.AppHost")  --- ROT ------&gt;   CDriver (registered in the ROT)
+   drv TypeText "abc" $true  --- IDispatch -&gt;     SendMessage WM_CHAR -&gt; real KeyPress path
+                             &lt;-- ms --------      QueryPerformanceCounter timing in process
+   drv Items / Info / Dump   &lt;-- strings ---      state readers</code></pre>
+
+<p>The host is a small exe that puts the control on a form and registers a <code>CDriver</code>
+class with <code>CRemotelyScriptable</code>. The driver exposes plain methods (load N rows, type
+this text, wait until idle, return the visible rows, return the last timing). From PowerShell
+the agent can poke the app, read the result and poke again, with no rebuild in between. It's an
+interactive debugger loop for the agent.</p>
+
+<p>The lessons that made it reliable:</p>
+
+<ul>
+<li><b>Order matters.</b> <code>makeAllPublic</code> (the patch that lets private classes cross
+process boundaries) only affects instances created after it runs. Create the driver first and
+registration fails with error 98, "reference to a private object".</li>
+<li><b>Simple types only.</b> Strings, Longs, Doubles, Booleans. Return tables as one tab and
+CRLF delimited string.</li>
+<li><b>Drive the real input path.</b> <code>SendMessage WM_CHAR</code> into the actual TextBox
+fires KeyPress and Change exactly as a user would. Setting <code>.Text</code> skips half the
+logic.</li>
+<li><b>Time inside the process.</b> Cross-process call overhead swamps anything under about
+10&nbsp;ms, so the driver measures with QPC and returns milliseconds.</li>
+<li><b>Give async code a Busy flag.</b> Anything with a timer or <code>DoEvents</code> needs a
+read-only <code>Busy</code> property, so the driver can wait for real completion.</li>
+<li><b>Design out modal dialogs.</b> A MsgBox in a code path blocks the thread and hangs the
+client. We added an <code>Automation</code> property: when set, messages go to a
+<code>LastMessage</code> property and an event instead of a popup. Bonus: results that were
+once MsgBox-only became assertable. Prompts reachable only from a menu click were left alone,
+since a script never gets there.</li>
+<li><b>Look at it.</b> <code>PrintWindow</code> to a PNG lets the agent actually see the form, to
+confirm that a redraw-suppressed fill really repainted.</li>
+</ul>
+
+<h2 id="case">Case study: a filtering ListView</h2>
+
+<p><code>ucFilterList</code> is a ListView usercontrol with a filter textbox on top. I have used
+it in most of my VB6 tools for about ten years, and every project had its own slightly different
+copy. It was the first real target for the ROT harness. Ten years of use, and the quadratic bug
+below was in there the whole time. I did notice the occasional slow filter, but rarely enough
+that it was never worth hunting down.</p>
+
+<p>The first thing the agent did was a scaling probe: time the same filter at 500, 1k, 2k and 4k
+rows. Doubling the rows quadrupled the time. Quadratic. The cause turned out to be one innocent
+looking helper call inside the per-row loop that grew the search term array by one element per
+row, so row <i>k</i> scanned <i>k</i> copies of the same term. One early "hang" turned out to be
+603 seconds of CPU time and a 2&nbsp;GB working set. It wasn't stuck, just slow.</p>
+
+<p>From there the agent rebuilt the filter engine: parse the filter once instead of per row,
+lowercase each row once and compare binary, suspend redraw and sorting during bulk fills, pump
+<code>DoEvents</code> on a time budget with a generation counter to survive reentrancy, and
+choose between live filtering and a debounce based on a learned cost model rather than a fixed
+row count. Profiling builds used <code>#If FL_PROFILE</code> blocks, which cost nothing in normal
+builds, and showed exactly where the time went. The thing I was ready to rip out to save time
+(row colors) cost 0.3&nbsp;&micro;s per row and stayed.</p>
+
+<div class="tw"><table>
+<tr><th>Operation (10,000 rows)</th><th>Before</th><th>After</th></tr>
+<tr><td>Single term filter</td><td class="bad">~30 s</td><td class="good">14 ms</td></tr>
+<tr><td>Clearing the filter</td><td class="bad">~420 ms</td><td class="good">8 ms</td></tr>
+</table></div>
+
+<p>At 50,000 rows a broad filter now takes under two seconds, and the remaining cost is
+MSCOMCTL copying rows into the list, not the search.</p>
+
+<p>Correctness was checked with an A/B differential: the original control was rebuilt straight
+from git into a second test exe with the same driver, and both ran the same inputs. That caught
+a real hex parsing regression that hand testing had missed. It also proved my own expectations
+wrong twice, which is the point. Let the differential decide.</p>
+
+<h3>The resync</h3>
+
+<p>The last step was the one I had been putting off for years. I never moved this control into a
+shared OCX. I like being able to tweak a copy for one project without affecting anything else.
+The price is drift. Over ten years each project's copy had picked up its own features and fixes:
+VBDec added empty-cell filters and hex totals, SysAnalyzer added padded text exports, Yara
+WorkBench added icon filters and tooltips, the IDA JScript and ida_compare copies added copy
+helpers, update locking and a switch for number padding, and a few copies even changed what
+<code>ListItems</code> returns while a filter is showing. Every once in a while a big resync
+was due, and it was exactly the kind of job nobody wants: half a dozen copies of a 1,600-line control, each
+slightly different, with no history of who changed what or why.</p>
+
+<p>This is where the agent really shines. It can hold every fork in view at once, diff each one
+against the others, work out which differences are real features and which are just the IDE
+changing the case of names, and port each feature into one master copy. When two projects
+genuinely disagreed on behavior, the difference went behind an opt-in property that defaults to
+the common behavior (<code>IncludeHex</code>, <code>PadNumbers</code>,
+<code>ListItemsFollowsFilter</code>), and a note at the top of the control records which
+projects expect which setting. Realistically I would never have done this sync by hand to this
+level of detail.</p>
+
+<p>Proving it was a true drop-in was the same discipline as everything else. Each consuming
+project was copied to a scratch folder, built unmodified as a baseline, then rebuilt with the
+master control swapped in. All of them compiled with no consumer code changes, and no real
+project tree was ever touched. Each new feature also got PASS/FAIL checks in the ROT harness,
+so the merge is tested, not just compiled.</p>
+
+<h2 id="traps">VB6 language traps</h2>
+
+<p>These compile clean and read correctly to anyone used to a modern language. They are exactly
+the mistakes an AI makes, because nearly everything it learned from short circuits. Every result
+below was verified by compiling and running a harness that is included in the package
+(<code>gotchas/language_traps_harness</code>), so you can rerun the proof yourself.</p>
+
+<h3>IIf always evaluates both sides</h3>
+
+<p><code>IIf</code> is a function, not an operator. Both arguments are evaluated before the call,
+so it can never be used as a guard:</p>
+
+<pre><code>v = IIf(True, 1, Side())                 ' Side() still runs
+s = IIf(o Is Nothing, "none", o.Count)   ' error 91 when o Is Nothing</code></pre>
+
+<h3>And / Or never short circuit</h3>
+
+<p>VB6 has no <code>AndAlso</code> or <code>OrElse</code>. Every operand is evaluated:</p>
+
+<pre><code>If Not o Is Nothing And o.Count &gt; 0 Then   ' error 91 when o Is Nothing
+If o Is Nothing Or o.Count = 0 Then        ' error 91 when o Is Nothing</code></pre>
+
+<p>Nest the tests instead, or use <code>Select Case True</code>, which does stop at the first
+matching case.</p>
+
+<h3>And / Or / Not are bitwise</h3>
+
+<p><code>True</code> is -1, all bits set, so logic works on real Booleans. Hand it numbers and
+you get bit math:</p>
+
+<pre><code>If InStr(s, "a") And InStr(s, "b") Then    ' 1 And 2 = 0: False, though both were found
+If Not InStr("abc", "b") Then              ' Not 2 = -3: True, though it WAS found
+x = 1: If x = True Then                    ' False, True is -1</code></pre>
+
+<h3>An error in a condition under Resume Next runs the True branch</h3>
+
+<p>This one surprised even me. When the condition itself raises an error, "resume next"
+continues at the next statement, which is the body of the If. We confirmed it for block If,
+one-line If/Else and <code>Do While</code>:</p>
+
+<pre><code>On Error Resume Next
+If o.Count &gt; 0 Then        ' o Is Nothing: error 91...
+    DeleteEverything       ' ...and this runs
+End If</code></pre>
+
+<p>Keep <code>Resume Next</code> scopes to a single risky statement and check
+<code>Err.Number</code> immediately.</p>
+
+<h3>The rest of the short list</h3>
+
+<ul>
+<li><code>Dim a, b As Long</code> makes only <code>b</code> a Long. <code>a</code> is a Variant.</li>
+<li><code>x = 300 * 200</code> overflows even when <code>x</code> is a Long, because both literals
+are Integers. Write <code>300&amp;</code>. Likewise <code>&amp;HFFFF</code> is -1; write
+<code>&amp;HFFFF&amp;</code> for 65535.</li>
+<li>Rounding is banker's: <code>CLng(2.5) = 2</code>, <code>CLng(3.5) = 4</code>. And
+<code>Int(-2.5) = -3</code> while <code>Fix(-2.5) = -2</code>.</li>
+<li><code>Bump (x)</code> with parentheses passes a copy, so <code>x</code> never changes.
+<code>Bump x</code> and <code>Call Bump(x)</code> pass it ByRef.</li>
+<li>A class's <code>Public</code> member is secretly a property. Passing it ByRef, or taking its
+<code>VarPtr</code> for <code>CopyMemory</code>, works on a temporary copy. This silently loses
+writes or corrupts memory.</li>
+<li><code>Dim x As New CFoo</code> resurrects itself after <code>Set x = Nothing</code>, and a
+<code>Dim</code> inside a loop is not reset each pass.</li>
+<li>Collection keys are case insensitive, <code>Trim$</code> leaves tabs and newlines,
+<code>Val("1,000")</code> is 1, and <code>Timer</code> resets at midnight.</li>
+<li>Scanning a string with <code>Mid$(s, i, 1)</code> allocates a new string per character. A
+hand-rolled parser written that way measured slower than calling out to the ScriptControl JSON
+engine. Index a byte array instead.</li>
+</ul>
+
+<div class="note">The package's <code>gotchas/language-traps.md</code> has the full list with
+fixes. Have the agent read it before it writes any VB6 logic. It is much cheaper than finding
+these one bug at a time.</div>
+
+<h2 id="cdll">Calling your own C code</h2>
+
+<p>A lot of my VB6 work leans on C: helper DLLs, embedded script engines, debuggers, plugins in
+other processes. This is where an agent is most confidently wrong. A <code>Declare</code> compiles
+no matter what you put in it, and the mistakes show up later as a wrong value, a leak or a dead
+process. So the package now has <code>C_DLL_integration.md</code>, which covers building the DLL,
+mapping every type, and the patterns I use for larger projects, plus a harness that checks the
+rules instead of trusting them.</p>
+
+<p>The harness is a C DLL with one export per case and a VB6 console program that calls each one
+and prints what actually happened. Running it turned up some things I had wrong or had never
+pinned down:</p>
+
+<ul>
+<li><b>Three kinds of true.</b> A Win32 <code>BOOL</code> returned into <code>As Boolean</code> is 1,
+and <code>Not 1</code> is -2, so <code>If Not ok</code> runs on success. A C <code>bool</code> is one
+byte, and VB reads 16 bits: a false with leftover bits above it came back as 4608, which is
+True.</li>
+<li><b>Strings through a Declare are always converted to ANSI</b>, ByRef included. Characters that
+don't fit are not always turned into <code>?</code>: a Greek Omega arrived in C as a plain
+<code>O</code>, so the damage can look like valid text.</li>
+<li><b>Returning a Unicode BSTR through <code>As String</code></b> gives a doubled string (a null
+after every character), but it does not leak. The runtime still frees it, which settled an old
+question of mine.</li>
+<li><b>An access violation inside the DLL ends the program with exit code 0.</b> <code>On Error</code>
+never fires. Any harness has to print a final "DONE" line and check for it, or the test runner
+reports a crash as a pass.</li>
+<li><b>A <code>__cdecl</code> export called through a Declare worked</b> 100,000 times in a compiled
+exe, then died with "Out of stack space" at 129,420. Compiled VB never pops the arguments after a
+call (with stdcall the callee does that), so each cdecl call leaks 8 bytes of stack until the
+procedure returns, and the 1 MB stack runs out. The IDE raises error 49 straight away. A short test
+passing proves nothing.</li>
+<li><b>Getting struct packing wrong doesn't just garble fields.</b> C wrote past the end of the copy
+VB passed it.</li>
+</ul>
+
+<p>Every recipe in the guide was also leak checked: 200,000 calls each against a function that
+deliberately leaks one string per call (+18 MB). All of them stayed flat.</p>
+
+<p>It was also a good example of the agent working around a real machine. My box had the compiler
+but no Windows SDK headers or C runtime libraries, so it built the test DLL against an old SDK with
+no C runtime at all, and wrote down how in case the next session needs it.</p>
+
+<p>The human version of all this, with more background, is on the site:
+<a href="https://sandsprite.com/CodeStuff/Writing_A_C_Dll_for_VB.html">Writing C DLLs for use with VB</a>
+to get started, then the
+<a href="https://sandsprite.com/CodeStuff/Why_I_Still_Use_VB6/index.php?p=10">VB6 and C interop notes</a>.</p>
+
+<h2 id="end">Conclusion</h2>
+
+<p>With a small amount of scaffolding, an AI agent becomes a genuinely productive VB6 developer:
+it compiles, tests, profiles and fixes on its own, and it can drive a running GUI to answer
+questions that used to need a human at the keyboard. What made the difference was not cleverness
+but writing everything down where the agent would read it, and turning each rule into a tool
+that applies it automatically.</p>
+
+<p>For a brief recap:</p>
+
+<ul>
+<li>Build from the command line with <code>/make</code> and always <code>/out</code>.
+Normalize every file to CRLF/ANSI first.</li>
+<li>OCX projects need an elevated shell. Pure logic harnesses don't.</li>
+<li>Map VB's error line numbers to physical lines. Bisect when the file is wrong.</li>
+<li>Test headless through console output, a log file, or a <code>Form_Load</code> harness.
+Logging first, line numbers last.</li>
+<li>Drive live GUIs over the ROT, with real window messages, in-process timing, a
+<code>Busy</code> flag, and no modal dialogs under automation.</li>
+<li>Prove rewrites with A/B differential runs, and verify shared components as drop-ins in
+scratch copies of every consumer.</li>
+<li>Teach the agent the language traps up front: no short circuits, bitwise logic, both sides of
+<code>IIf</code>, and Resume Next running the wrong branch.</li>
+<li>For C DLLs, follow the guide and trust the harness: <code>BOOL</code> and <code>bool</code> are
+not <code>Boolean</code>, Declare strings are ANSI, structs are 4 byte packed, and a crash exits
+with code 0.</li>
+</ul>
+
+<p>The package is a living document. Every session that hits a new snag ends with a note added
+to it, so the next session starts smarter than the last. It turns out to be a good discipline for
+humans too.</p>
+
+<div class="download">Download: <a href="https://sandsprite.com/papers/vbai_compile_help.zip">vbai_compile_help.zip</a></div>
+
+</main>
+</body>
+</html>

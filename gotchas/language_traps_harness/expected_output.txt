@@ -1,0 +1,26 @@
+IIf(True,1,Side()) Side calls = 1
+IIf(o Is Nothing, "none", o.Count) err = 91 result=[]
+If Not o Is Nothing And o.Count>0 err = 91 s=body
+If o Is Nothing Or o.Count=0 err = 91 s=body
+Select Case True short circuits = nothing branch, no error
+InStr(a) And InStr(b) (1 And 2) = False
+Not InStr("abc","b") (Not 2) = True  Not 2=-3
+x=1: (x = True) = False  CInt(True)=-1
+Dim a, b As Long -> TypeName(a) = Empty / TypeName(b)=Long
+x& = 300 * 200 err = 6 Overflow
+x& = 300& * 200 = 60000 err=0
+&HFFFF / &HFFFF& / &H8000 = -1 / 65535 / -32768
+CLng(2.5) CLng(3.5) CInt(0.5) = 2 4 0
+Int(-2.5) Fix(-2.5) = -3 -2
+Bump (x)  [parens] = 1
+Bump x = 2
+Call Bump(x) = 2
+Collection keys case-insensitive (dup err) = 457
+UBound(empty dynamic array) err = 9
+Len(Trim(tab & a & tab)) = 3
+Val("1,000") Val("&H10") Val("12abc") = 1 16 12
+Dim inside loop keeps value = xxx
+block If, error in condition, Resume Next = block body ran
+one-line If/Else, error in condition = one-line body ran
+Do While, error in condition = loop body ran
+
