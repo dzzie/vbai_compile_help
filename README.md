@@ -64,6 +64,17 @@ Compiler path (standard install): `C:\Program Files (x86)\Microsoft Visual Studi
   error 48/53/453 meanings.
 - `gotchas/mid-per-char-is-slow.md` — scanning a string with `Mid$(s,i,1)` per char allocates a BSTR
   each call; index a byte array instead. (Manual `Mid$` parse benchmarked *slower* than ScriptControl.)
+- **Adding ROT access to an app for AI driving?** Read `ui_driving/ROT_HOST_NOTES.md` first.
+  `makeAllPublic` flags **every** class in the host public, so `TypeName()` returns `"Object"` for
+  all of them (even existing instances) and `TypeName`-based checks fail silently. Use `TypeOf x Is
+  CFoo`, create the driver *after* the patch, and gate it behind an automation switch.
+- **Shipping an app with ActiveX DLLs/OCXs?** Start from `Sub Main` and let the exe register its own
+  dependencies from `App.Path` before any form loads: `self_register_startup.md` +
+  `templates/modSelfReg.bas` (in-process `DllRegisterServer`, UAC `regsvr32` fallback, `/check` switch).
+- **Before writing boilerplate** (command-line parsing, running a console program and capturing its
+  output, file/folder helpers, file dialogs without an OCX, elevation checks), use `code_lib/`. It's
+  tested, and its `README.md` lists the traps found while testing it (e.g. `CCmdOutput2.cls` is
+  class `CCmdOutput`).
 
 ---
 
@@ -89,6 +100,7 @@ Compiler path (standard install): `C:\Program Files (x86)\Microsoft Visual Studi
 ```
 README.md                        <- you are here
 VB6_compile_and_test_notes.md    <- the full deep reference (everything, with PowerShell snippets)
+self_register_startup.md         <- Sub Main startup that registers the app's own DLLs/OCXs (sandsprite trick)
 C_DLL_integration.md             <- VB6 + your own C DLL: build x86/stdcall/exports, Declare type
                                     mapping, strings/Variants/arrays/UDTs/callbacks, error numbers,
                                     API design patterns from duk4vb/py4vb/yara/dynproxy
@@ -99,9 +111,15 @@ tools/vbmake.ps1                 <- compile wrapper: maps VB line -> physical li
 templates/                       <- copy-paste working scaffolding:
     minimal_submain.vbp + modTest.bas   (headless logic harness)
     minimal_form.vbp   + frmTest.frm    (form / WithEvents harness; Form_Load + End)
+    modSelfReg.bas                      (Sub Main self-registering startup; edit its CONFIG block)
+code_lib/                        <- drop-in boilerplate, all stdole2-only, tested (harness/: 19/19 pass):
+    CCmdLine / CCmdOutput2 / CFileSystem2 / clsCmnDlg / ModElevate / modRunAsTI(+Poll)
+    README.md                           usage + the traps found while testing
 examples/                        <- real, working reference code (a SQLite data layer):
     modSqlUtil / CSqlite / CSqliteStmt  (+ README)
 ui_driving/                      <- drive a LIVE VB6 GUI from PowerShell over the ROT:
+    ROT_HOST_NOTES.md                   what ROT access changes host-wide (TypeName -> "Object", order,
+                                        error 98) + host modification checklist; proof in rot_typename_harness/
     DRIVE_UI_DEBUGGING.md               field notes: architecture, ROT gotchas, driver rules,
                                         modal-dialog handling, timing, A/B + profiling patterns
     CRemotelyScriptable.cls             ROT registration + private->public class patch

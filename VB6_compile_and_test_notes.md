@@ -273,6 +273,10 @@ on stdin. So the options are, in order:
    only the compile.
 3. Pure-code harnesses (only `stdole2`) compile non-elevated regardless — no OCX typelib to read.
 
+**The end user's side of the same wall** is the shipped app finding its ActiveX DLLs/OCXs unregistered.
+Solve that in the app itself: start from `Sub Main` and register the copies in `App.Path` before any form
+loads. See `self_register_startup.md` and `templates/modSelfReg.bas`.
+
 Tried and failed: setting `__COMPAT_LAYER=RunAsInvoker` before launching VB6.EXE did **not** get
 past "requires elevation" on the authoring machine. Do not burn time on it; use the options above.
 
@@ -543,6 +547,15 @@ isolated unit tests first.)
   inside that procedure. Rename the local.
 - **`CLng("&hABC&")`** — a type suffix inside a *string* raises type mismatch. And note
   `CLng("&hFFFF")` on a string is 65535, while the literal `&HFFFF` is -1 (Integer).
+- **The type name is the file's `Attribute VB_Name`, not its filename.** `CCmdOutput2.cls` contains
+  `VB_Name = "CCmdOutput"`, so `Dim x As CCmdOutput2` fails with "User-defined type not defined". In a
+  hand-written `.vbp`, the name before `;` must also be the `VB_Name`: `Class=CCmdOutput; CCmdOutput2.cls`.
+  When you add a file you didn't write, `grep VB_Name` first.
+- **Library modules lifted from a demo project** often still call `Form1.Something` (e.g. a logger).
+  That compiles only if your project has a `Form1` with that member. The error is "Variable not
+  defined" on that line. Stub it or re-point it.
+- **ucFilterList / ListView column widths are twips** (the control's ScaleMode): `"60,150"` gives
+  4px and 10px columns. Multiply pixels by `Screen.TwipsPerPixelX`.
 - **Conditional compile for experiments:** `#If FL_PROFILE Then` / `#If MODE = 2 Then`, built with
   `vbmake.ps1 proj.vbp outdir -Define "FL_PROFILE=1:MODE=2"`. Free in normal builds.
 - **Build a consumer you must not touch:** robocopy it to a scratch dir (exit code 1 = success),

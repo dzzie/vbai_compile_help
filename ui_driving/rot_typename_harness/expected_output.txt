@@ -1,0 +1,19 @@
+--- before makeAllPublic
+PASS TypeName(New CFoo) = [CFoo]
+PASS TypeName(rot) = [CRemotelyScriptable]
+PASS RegisterObj(private class instance) ok/errCode/hr = [False/3/0x800A0062]
+--- makeAllPublic
+INFO classes patched = 2
+PASS second makeAllPublic patches nothing = [0]
+--- after makeAllPublic
+PASS TypeName(instance created AFTER patch) = [Object]
+PASS TypeName(instance created BEFORE patch, flag is read live) = [Object]
+PASS TypeName(New CRemotelyScriptable) = [Object]
+PASS TypeOf late Is CFoo = [True]
+PASS SafeTypeName(late) = [CFoo]
+PASS late.Ping still works = [pong]
+PASS Select Case TypeName dispatch = [fell through to Case Else]
+PASS RegisterObj(pre-patch instance) still fails = [False/3]
+PASS RegisterObj(post-patch instance) = [True/0]
+PASS RemoveObj = [True]
+RESULT pass=14 fail=0

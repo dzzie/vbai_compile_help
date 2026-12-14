@@ -1,0 +1,22 @@
+PASS cmdline /in = [c:\a.txt]
+PASS cmdline verbose exists = [True]
+PASS cmdline -name quoted = [two words]
+PASS cmdline count = [4]
+PASS fs CreateFolder = [True]
+PASS fs FileExists = [True]
+PASS fs ReadFile (WriteFile adds CRLF) = [abc<CRLF>]
+PASS fs GetExtension = [.txt]
+PASS fs GetBaseName = [hello]
+PASS fs FileNameFromPath = [hello.txt]
+PASS fs GetParentFolder = [C:\Users\dave\AppData\Local\Temp\vbai_libtest]
+PASS fs GetFolderFiles = [1:C:\Users\dave\AppData\Local\Temp\vbai_libtest\hello.txt]
+PASS fs DeleteFolder = [True]
+PASS fs gone = [False]
+PASS cmdout run = [True]
+PASS cmdout result = [hello_out]
+PASS cmdout exitCode = [3]
+INFO cmdout maxExecSecs=2 on a ~5s command: exitCode=-22
+INFO IsVistaPlus=True IsUserAnAdministrator=True IsProcessElevated=True
+PASS cmndlg created = [clsCmnDlg]
+PASS tipoll linked = [False]
+RESULT pass=19 fail=0

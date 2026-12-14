@@ -134,5 +134,8 @@ root cause as `dim-as-new-in-loop.md`.
   with `QueryPerformanceCounter` or `GetTickCount`.
 - **Comparing objects**: use `Is` (`o Is Nothing`). `o = Nothing` is a compile error, and `o1 = o2`
   compares their default properties, not the objects.
+- **`TypeName` is not a stable identity check.** Once a ROT host calls `makeAllPublic`, `TypeName`
+  returns `"Object"` for every class in the project (verified: `../ui_driving/ROT_HOST_NOTES.md`).
+  Test identity with `TypeOf x Is CFoo`, which always works.
 - **Forgetting `Set`**: `x = someObject` assigns the object's *default property* (a TextBox's Text,
   for instance), or fails. Objects always take `Set`.

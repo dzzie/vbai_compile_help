@@ -8,6 +8,8 @@ rows). Everything here was hit for real; the fixes are baked into the files in t
 ```
 ui_driving/
   DRIVE_UI_DEBUGGING.md     <- you are here
+  ROT_HOST_NOTES.md         READ BEFORE adding ROT access to an app: what the patch changes host-wide
+  rot_typename_harness/     proof of those side effects (console, 14/14 pass)
   CRemotelyScriptable.cls   ROT registration + "make private class public" patch (wqweto / dzzie)
   rot_client.ps1            PowerShell client: Start-App / drv <Method> / Get-AppTitles / Save-AppShot / Stop-App
   template/                 minimal compiling host: AppHost.vbp, frmHost.frm, CDriver.cls, modHost.bas
@@ -53,7 +55,8 @@ Save-AppShot; Stop-App
 |---|---|---|
 | `RegisterObj` returns False, errCode=3, `LastHResult = 0x800A0062` (VB error 98, "reference to a private object") | Object was created **before** `makeAllPublic` ran. The patch flips the class's objectType flag; it only affects **new instances**. | `rot.makeAllPublic(Me)` **first**, then `Set drv = New CDriver`, then `RegisterObj`. |
 | Same 0x800A0062 even when ordered right | (suspected, removed while debugging) a **Public** member typed as a private object (`Public host As frmHost`). | Make it `Friend Property Set/Get`. Keep the public surface to String/Long/Double/Boolean. |
-| Compile error `Sub or Function not defined` in CRemotelyScriptable | It calls `SafeTypeName()`, which its host project must supply. | Provide it (template `modHost.bas`). Use `TypeOf o Is X`, because after the patch `TypeName()` returns `"Object"` for patched classes. |
+| Compile error `Sub or Function not defined` in CRemotelyScriptable | It calls `SafeTypeName()`, which its host project must supply. | Provide it (template `modHost.bas`). Use `TypeOf o Is X`, because after the patch `TypeName()` returns `"Object"` for **every** class in the project. See `ROT_HOST_NOTES.md`. |
+| `If TypeName(x) = "CFoo"` / `Select Case TypeName` stops matching once automation is on, with no error | `makeAllPublic` flags **all** project classes public, and `TypeName` then returns `"Object"`, even for instances created earlier. | Replace with `TypeOf x Is CFoo`, and gate the patch behind an automation switch. Full checklist: **`ROT_HOST_NOTES.md`**. |
 | `Public Const` in the form won't compile | Not allowed in object modules. | `Private Const`. |
 | Can't see *why* it failed — the status label is blank to scripts | VB labels are windowless; no hwnd, no GetWindowText. | Put status in the **form caption** (readable via `Get-AppTitles`). Template does this, incl. `hr=0x...`. |
 
